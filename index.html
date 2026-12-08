@@ -1,0 +1,590 @@
+<!DOCTYPE html>
+<html lang="lt">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Grinčo trukdis Nr. 7: Sumaišytos šukės</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    background: radial-gradient(circle at 50% 0%, #1d2a4a, #0a0f1e 70%);
+    font-family: Georgia, "Times New Roman", serif; color: #f3ead7;
+  }
+  h1 { font-size: clamp(18px, 3vw, 28px); margin: 12px 0 4px; letter-spacing: .5px; }
+  .sub { margin: 0 0 10px; opacity: .75; font-size: 14px; text-align: center; padding: 0 12px; }
+  #wrap { position: relative; width: min(960px, 98vw); aspect-ratio: 960 / 600; }
+  canvas { width: 100%; height: 100%; display: block; border-radius: 14px; box-shadow: 0 10px 40px #0008; touch-action: manipulation; cursor: pointer; }
+  .bar { margin: 10px 0 16px; display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
+  button {
+    font: inherit; font-size: 15px; padding: 8px 16px; border-radius: 8px; border: 1px solid #c9a64a;
+    background: #3a2a12; color: #f7e6b5; cursor: pointer;
+  }
+  button:hover { background: #523b18; }
+  #modal {
+    position: absolute; inset: 0; display: none; align-items: center; justify-content: center;
+    background: #000a; border-radius: 14px; padding: 16px;
+  }
+  #modal.show { display: flex; }
+  .paper {
+    background: linear-gradient(#f8efd8, #eadbb6); color: #3b2a17; max-width: 460px; width: 100%;
+    padding: 22px 26px 18px; border-radius: 4px; box-shadow: 0 8px 30px #000a; transform: rotate(-1.2deg);
+    position: relative; font-size: clamp(14px, 2.1vw, 17px); line-height: 1.5;
+  }
+  .paper::before {
+    content: ""; position: absolute; top: -10px; left: 50%; width: 90px; height: 22px; margin-left: -45px;
+    background: #e8e2c8bb; transform: rotate(2deg);
+  }
+  .paper h2 { margin: 0 0 8px; font-size: 1.15em; color: #7a2b12; }
+  .paper .hint { margin-top: 10px; padding-top: 8px; border-top: 1px dashed #a08860; font-style: italic; color: #5b3d10; }
+  .paper button { margin-top: 14px; }
+</style>
+</head>
+<body>
+<h1>Grinčo trukdis Nr. 7: Sumaišytos šukės</h1>
+<p class="sub">Spausk šukę, kad ją paimtum. Tikra nuskris į burbulą, netikra pavirs anglimi, o šalia atsiras raštelis.</p>
+<div id="wrap">
+  <canvas id="c" width="960" height="600"></canvas>
+  <div id="modal"><div class="paper" id="paper"></div></div>
+</div>
+<div class="bar">
+  <button id="restart">Iš naujo</button>
+  <button id="notesBtn">Perskaityti raštelius</button>
+</div>
+
+<script>
+const cv = document.getElementById('c');
+const ctx = cv.getContext('2d');
+const W = 960, H = 600;
+const modal = document.getElementById('modal');
+const paper = document.getElementById('paper');
+
+// ---- Burbulo geometrija ----
+const ORN = { x: 790, y: 270, r: 112 };
+const PIECES = 6;
+const TABLE = { x0: 40, x1: 590, y0: 110, y1: 560 };
+
+// Raštelių tekstai: istorija prieš 50 metų (1976) + užuomina, kaip atskirti tikras šukes
+const NOTES = [
+  { title: '1976-ųjų gruodis',
+    text: 'Senelis Jonas stiklo dirbtuvėje Klaipėdoje išpūtė vienintelį burbulą, dovaną Onai. Į karštą stiklą jis įlydė plonytę juostelę.',
+    hint: 'Tikroje šukėje visada yra AUKSINĖ juostelė. Be jos, šukė ne senelio.' },
+  { title: 'Onos žvaigždutės',
+    text: 'Ona ant kiekvieno burbulo šono nupiešė po baltą žvaigždutę, „kad Kalėdų naktį jis matytų kelią namo“.',
+    hint: 'Šukė be baltos žvaigždutės yra Grinčo darbas.' },
+  { title: 'Jūros spalva',
+    text: 'Jonas sakė, kad stiklas turi būti mėlynas kaip jūra prie Smiltynės žiemą, kai pučia šiaurys.',
+    hint: 'Tikros šukės ryškiai mėlynos. Ne žalsvos ir ne pilkšvos.' },
+  { title: 'Kūčių vakaras, 1976',
+    text: 'Per Kūčias eglutė, apkrauta saldainiais, persvėrė ir virto. Burbulas sudužo lygiai į šešias dalis.',
+    hint: 'Tikrų šukių yra tik šešios, po vieną kiekvienai burbulo daliai.' },
+  { title: 'Saldainių dėžutė',
+    text: 'Jonas surinko visas šukes į skardinę saldainių dėžutę ir užkišo palėpėje. Ona kasmet sakydavo: „Kada nors kas nors jį sudės.“',
+    hint: 'Grinčas ją rado ir pripylė savo stiklo šukių. Jo juostelės sidabrinės, ne auksinės.' },
+  { title: 'Grinčo klaida',
+    text: 'Grinčas nežinojo vieno dalyko: senelio stiklas atsimena šviesą. Po penkiasdešimties metų jis vis dar žiba.',
+    hint: 'Nuo šiol užvedus pelę ant tikros šukės, ji sužiba.' }
+];
+const EPILOGUE = 'Burbulas vėl sveikas. Per 2026-ųjų Kūčias jis vėl kabės ant eglutės, lygiai po penkiasdešimties metų.';
+
+// Netikrų šukių trūkumai
+const FAKE_FLAWS = [
+  { stripe: 'none' },
+  { star: false },
+  { hue: 'green' },
+  { stripe: 'silver' },
+  { hue: 'grey' },
+  { stripe: 'silver', star: false }
+];
+
+// ---- Pagalbinės ----
+function rnd(a, b) { return a + Math.random() * (b - a); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function ease(t) { return 1 - Math.pow(1 - t, 3); }
+
+// Dantytos ribos tarp dalių (bendros kaimyninėms šukėms)
+let boundaries = [];
+function makeBoundaries() {
+  boundaries = [];
+  for (let k = 0; k < PIECES; k++) {
+    const th = -Math.PI / 2 + k * (2 * Math.PI / PIECES) + rnd(-0.12, 0.12);
+    const pts = [];
+    [0.3, 0.55, 0.8].forEach(f => {
+      const a = th + rnd(-0.16, 0.16);
+      pts.push([Math.cos(a) * ORN.r * f, Math.sin(a) * ORN.r * f]);
+    });
+    boundaries.push({ th, pts });
+  }
+}
+
+function wedgePoly(i) {
+  const b0 = boundaries[i], b1 = boundaries[(i + 1) % PIECES];
+  let th0 = b0.th, th1 = b1.th;
+  if (th1 < th0) th1 += Math.PI * 2;
+  const poly = [[0, 0], ...b0.pts];
+  const steps = 10;
+  for (let s = 0; s <= steps; s++) {
+    const a = lerp(th0, th1, s / steps);
+    poly.push([Math.cos(a) * ORN.r, Math.sin(a) * ORN.r]);
+  }
+  poly.push(...b1.pts.slice().reverse());
+  return { poly, mid: (th0 + th1) / 2 };
+}
+
+function centroid(poly) {
+  let x = 0, y = 0;
+  poly.forEach(p => { x += p[0]; y += p[1]; });
+  return [x / poly.length, y / poly.length];
+}
+
+function pointInPoly(x, y, poly) {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, yi] = poly[i], [xj, yj] = poly[j];
+    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+// ---- Būsena ----
+let shards, notes, particles, coalCount, placed, notesFound, hovered, won, wonAt, glintUnlocked, t0;
+
+function init() {
+  makeBoundaries();
+  shards = []; notes = []; particles = [];
+  coalCount = 0; placed = 0; notesFound = 0; hovered = null; won = false; wonAt = 0; glintUnlocked = false;
+
+  const items = [];
+  for (let i = 0; i < PIECES; i++) items.push({ piece: i, real: true, flaw: {} });
+  FAKE_FLAWS.forEach((f, j) => items.push({ piece: (j * 5 + 2) % PIECES, real: false, flaw: f }));
+  items.sort(() => Math.random() - 0.5);
+
+  const spots = [];
+  items.forEach(it => {
+    const { poly, mid } = wedgePoly(it.piece);
+    const c = centroid(poly);
+    let x, y, tries = 0;
+    do {
+      x = rnd(TABLE.x0 + 50, TABLE.x1 - 50);
+      y = rnd(TABLE.y0 + 50, TABLE.y1 - 45);
+      tries++;
+    } while (tries < 400 && spots.some(s => Math.hypot(s[0] - x, s[1] - y) < 92));
+    spots.push([x, y]);
+    shards.push({
+      ...it, poly, mid, c,
+      x: 130, y: 520, rot: rnd(0, 6.28), scale: 0.72,      // pradžia: iš dėžutės
+      tx: x, ty: y, trot: rnd(-Math.PI, Math.PI), tscale: 0.72,
+      fx: 130, fy: 520, frot: 0, fscale: 0.72,
+      anim: 0, animDur: 0.9 + Math.random() * 0.5, state: 'flying', coalT: 0
+    });
+  });
+  shards.forEach(s => { s.frot = s.rot; });
+  t0 = performance.now();
+  showIntro();
+}
+
+// ---- Piešimas ----
+function drawShardBody(s, alpha) {
+  const f = s.flaw;
+  const hue = f.hue || 'blue';
+  const cols = {
+    blue:  ['#9fd0ff', '#2c6fd8', '#123a86'],
+    green: ['#9fe8d6', '#2a9b8c', '#105a50'],
+    grey:  ['#c4d0de', '#6c809a', '#33425a']
+  }[hue];
+
+  ctx.save();
+  ctx.beginPath();
+  s.poly.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]));
+  ctx.closePath();
+  ctx.save();
+  ctx.clip();
+  const g = ctx.createRadialGradient(-40, -45, 10, 0, 0, ORN.r * 1.1);
+  g.addColorStop(0, cols[0]); g.addColorStop(0.45, cols[1]); g.addColorStop(1, cols[2]);
+  ctx.fillStyle = g;
+  ctx.fillRect(-ORN.r - 5, -ORN.r - 5, ORN.r * 2 + 10, ORN.r * 2 + 10);
+
+  // juostelė
+  const stripe = f.stripe || 'gold';
+  if (stripe !== 'none') {
+    const sg = ctx.createRadialGradient(0, 0, ORN.r * 0.44, 0, 0, ORN.r * 0.6);
+    if (stripe === 'gold') { sg.addColorStop(0, '#9c6a10'); sg.addColorStop(0.5, '#ffe28a'); sg.addColorStop(1, '#9c6a10'); }
+    else { sg.addColorStop(0, '#7d8592'); sg.addColorStop(0.5, '#ffffff'); sg.addColorStop(1, '#7d8592'); }
+    ctx.strokeStyle = sg;
+    ctx.lineWidth = ORN.r * 0.13;
+    ctx.beginPath(); ctx.arc(0, 0, ORN.r * 0.52, 0, Math.PI * 2); ctx.stroke();
+  }
+  // žvaigždutė
+  if (f.star !== false) {
+    const sx = Math.cos(s.mid) * ORN.r * 0.8, sy = Math.sin(s.mid) * ORN.r * 0.8;
+    drawStar(sx, sy, 10, '#ffffff');
+  }
+  // blizgesys
+  ctx.fillStyle = 'rgba(255,255,255,0.18)';
+  ctx.beginPath(); ctx.ellipse(-45, -55, 30, 16, -0.6, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+
+  ctx.beginPath();
+  s.poly.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]));
+  ctx.closePath();
+  ctx.strokeStyle = 'rgba(230,245,255,0.75)';
+  ctx.lineWidth = 1.6;
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawStar(x, y, r, col) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.fillStyle = col;
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const a = -Math.PI / 2 + i * Math.PI / 5;
+    const rr = i % 2 ? r * 0.42 : r;
+    ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
+  }
+  ctx.closePath(); ctx.fill();
+  ctx.restore();
+}
+
+function drawCoal(s, k) {
+  // k: 0..1 kiek jau virto anglimi
+  ctx.save();
+  ctx.beginPath();
+  s.poly.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]));
+  ctx.closePath();
+  ctx.clip();
+  ctx.globalAlpha = k;
+  const g = ctx.createRadialGradient(-20, -20, 5, 0, 0, ORN.r);
+  g.addColorStop(0, '#3a3a3a'); g.addColorStop(1, '#0b0b0b');
+  ctx.fillStyle = g;
+  ctx.fillRect(-ORN.r - 5, -ORN.r - 5, ORN.r * 2 + 10, ORN.r * 2 + 10);
+  // žarijos
+  if (!s.specks) s.specks = Array.from({ length: 14 }, () => [rnd(-ORN.r, ORN.r), rnd(-ORN.r, ORN.r), rnd(1.5, 4)]);
+  s.specks.forEach(([x, y, r], i) => {
+    const glow = 0.25 + 0.25 * Math.sin(performance.now() / 400 + i);
+    ctx.fillStyle = i % 3 === 0 ? `rgba(255,110,40,${glow * (1 - k * 0.6)})` : '#555';
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+  });
+  ctx.restore();
+}
+
+function shardTransform(s) {
+  ctx.translate(s.x, s.y);
+  ctx.rotate(s.rot);
+  ctx.scale(s.scale, s.scale);
+  ctx.translate(-s.c[0], -s.c[1]);
+}
+
+function drawBackground(now) {
+  // langas su sniegu
+  const sky = ctx.createLinearGradient(0, 0, 0, H);
+  sky.addColorStop(0, '#16213d'); sky.addColorStop(1, '#2a1c16');
+  ctx.fillStyle = sky; ctx.fillRect(0, 0, W, H);
+
+  // stalas
+  const wood = ctx.createLinearGradient(0, TABLE.y0 - 30, 0, H);
+  wood.addColorStop(0, '#6b4424'); wood.addColorStop(1, '#3f2614');
+  ctx.fillStyle = wood;
+  roundRect(TABLE.x0 - 20, TABLE.y0 - 40, TABLE.x1 - TABLE.x0 + 40, H - TABLE.y0 + 30, 16); ctx.fill();
+  ctx.strokeStyle = 'rgba(0,0,0,0.18)'; ctx.lineWidth = 2;
+  for (let y = TABLE.y0 - 20; y < H; y += 26) {
+    ctx.beginPath(); ctx.moveTo(TABLE.x0 - 10, y + Math.sin(y) * 3); ctx.bezierCurveTo(200, y + 6, 400, y - 6, TABLE.x1 + 10, y + 2); ctx.stroke();
+  }
+
+  // saldainių dėžutė
+  ctx.save();
+  ctx.translate(95, 515);
+  ctx.fillStyle = '#8a1d1d'; roundRect(-55, -30, 110, 60, 8); ctx.fill();
+  ctx.strokeStyle = '#e1b84a'; ctx.lineWidth = 3; roundRect(-50, -25, 100, 50, 6); ctx.stroke();
+  ctx.fillStyle = '#e1b84a'; ctx.font = 'bold 13px Georgia'; ctx.textAlign = 'center';
+  ctx.fillText('1976', 0, 5);
+  ctx.restore();
+
+  // dešinė pusė: burbulo rėmas
+  ctx.fillStyle = 'rgba(255,255,255,0.04)';
+  roundRect(625, 40, 320, 520, 18); ctx.fill();
+  // kabliukas ir siūlas
+  ctx.strokeStyle = '#c9a64a'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(ORN.x, 50); ctx.lineTo(ORN.x, ORN.y - ORN.r - 18); ctx.stroke();
+  ctx.fillStyle = '#c9a64a'; roundRect(ORN.x - 16, ORN.y - ORN.r - 22, 32, 18, 4); ctx.fill();
+
+  // tuščias kontūras
+  ctx.setLineDash([6, 6]);
+  ctx.strokeStyle = 'rgba(200,220,255,0.35)';
+  ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(ORN.x, ORN.y, ORN.r, 0, Math.PI * 2); ctx.stroke();
+  ctx.setLineDash([]);
+
+  // snaigės
+  ctx.fillStyle = 'rgba(255,255,255,0.5)';
+  for (let i = 0; i < 40; i++) {
+    const x = (i * 97 + now * 0.012 * (1 + i % 3)) % W;
+    const y = (i * 53 + now * 0.02 * (1 + i % 2)) % 100;
+    ctx.beginPath(); ctx.arc(x, y, 1 + (i % 3) * 0.6, 0, Math.PI * 2); ctx.fill();
+  }
+}
+
+function roundRect(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+function drawNote(n, now) {
+  ctx.save();
+  ctx.translate(n.x, n.y);
+  ctx.rotate(n.rot);
+  const pop = Math.min(1, (now - n.born) / 350);
+  ctx.scale(ease(pop), ease(pop));
+  ctx.shadowColor = '#0008'; ctx.shadowBlur = 8; ctx.shadowOffsetY = 3;
+  ctx.fillStyle = n.read ? '#e2d3ac' : '#f8efd8';
+  ctx.fillRect(-26, -20, 52, 40);
+  ctx.shadowColor = 'transparent';
+  ctx.fillStyle = '#e8e2c8bb'; ctx.fillRect(-12, -25, 24, 9);
+  ctx.strokeStyle = '#a08860'; ctx.lineWidth = 1;
+  for (let i = 0; i < 3; i++) { ctx.beginPath(); ctx.moveTo(-18, -6 + i * 9); ctx.lineTo(18, -6 + i * 9); ctx.stroke(); }
+  ctx.fillStyle = '#7a2b12'; ctx.font = 'bold 15px Georgia'; ctx.textAlign = 'center';
+  ctx.fillText(n.read ? (n.idx + 1) : '!', 0, 5);
+  if (!n.read) {
+    ctx.strokeStyle = `rgba(255,220,120,${0.5 + 0.5 * Math.sin(now / 200)})`;
+    ctx.lineWidth = 2; ctx.strokeRect(-29, -23, 58, 46);
+  }
+  ctx.restore();
+}
+
+function drawHUD() {
+  ctx.fillStyle = '#f3ead7';
+  ctx.font = '18px Georgia';
+  ctx.textAlign = 'left';
+  ctx.fillText(`Tikros šukės: ${placed} / ${PIECES}`, 40, 42);
+  ctx.fillText(`Anglys: ${coalCount}`, 40, 70);
+  ctx.textAlign = 'center';
+  ctx.font = '15px Georgia';
+  ctx.fillStyle = 'rgba(243,234,215,0.75)';
+  ctx.fillText(`Rašteliai: ${notesFound} / ${NOTES.length}`, ORN.x, 470);
+  if (glintUnlocked) ctx.fillText('Paslaptis atskleista: tikros šukės žiba', ORN.x, 495);
+}
+
+function update(dt, now) {
+  shards.forEach(s => {
+    if (s.state === 'flying' || s.state === 'toSlot') {
+      s.anim += dt;
+      const k = ease(Math.min(1, s.anim / s.animDur));
+      s.x = lerp(s.fx, s.tx, k); s.y = lerp(s.fy, s.ty, k);
+      s.rot = lerp(s.frot, s.trot, k); s.scale = lerp(s.fscale, s.tscale, k);
+      if (s.anim >= s.animDur) {
+        if (s.state === 'toSlot') {
+          s.state = 'placed'; placed++;
+          burst(ORN.x + s.c[0], ORN.y + s.c[1], '#ffe08a', 18);
+          if (placed === PIECES) { won = true; wonAt = now; setTimeout(showWin, 1400); }
+        } else s.state = 'table';
+      }
+    } else if (s.state === 'burning') {
+      s.coalT += dt;
+      if (Math.random() < 0.5) particles.push({ x: s.x + rnd(-20, 20), y: s.y + rnd(-15, 15), vx: rnd(-10, 10), vy: rnd(-40, -20), life: 1.4, max: 1.4, col: 'smoke', r: rnd(6, 12) });
+      if (s.coalT > 0.9) { s.state = 'coal'; spawnNote(s, now); }
+    }
+  });
+  particles.forEach(p => { p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt; });
+  particles = particles.filter(p => p.life > 0);
+}
+
+function burst(x, y, col, n) {
+  for (let i = 0; i < n; i++) {
+    const a = rnd(0, Math.PI * 2), v = rnd(40, 140);
+    particles.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0.8, max: 0.8, col, r: rnd(1.5, 3.5) });
+  }
+}
+
+function render(now) {
+  drawBackground(now);
+
+  // pastatytos šukės ir laimėjimo švytėjimas
+  if (won) {
+    const k = Math.min(1, (now - wonAt) / 1200);
+    const g = ctx.createRadialGradient(ORN.x, ORN.y, ORN.r * 0.6, ORN.x, ORN.y, ORN.r * 1.8);
+    g.addColorStop(0, `rgba(255,225,140,${0.35 * k})`); g.addColorStop(1, 'rgba(255,225,140,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(ORN.x, ORN.y, ORN.r * 1.8, 0, Math.PI * 2); ctx.fill();
+  }
+
+  // eilė: anglys, ant stalo, pastatytos, skrendančios (viršuje)
+  const order = { coal: 0, burning: 1, table: 2, placed: 3, flying: 4, toSlot: 5 };
+  const list = shards.slice().sort((a, b) => order[a.state] - order[b.state]);
+  list.forEach(s => {
+    ctx.save();
+    shardTransform(s);
+    if (s.state === 'coal') drawCoal(s, 1);
+    else {
+      drawShardBody(s);
+      if (s.state === 'burning') drawCoal(s, Math.min(1, s.coalT / 0.9));
+    }
+    ctx.restore();
+
+    // užvedimo efektai
+    if (s === hovered && s.state === 'table') {
+      ctx.save(); shardTransform(s);
+      ctx.beginPath(); s.poly.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])); ctx.closePath();
+      ctx.strokeStyle = '#ffffffcc'; ctx.lineWidth = 3 / s.scale; ctx.stroke();
+      ctx.restore();
+      if (glintUnlocked && s.real) {
+        const tw = 0.5 + 0.5 * Math.sin(now / 120);
+        drawSparkle(s.x + 10, s.y - 12, 10 + tw * 8, tw);
+      }
+    }
+  });
+
+  notes.forEach(n => drawNote(n, now));
+
+  particles.forEach(p => {
+    const a = p.life / p.max;
+    if (p.col === 'smoke') { ctx.fillStyle = `rgba(40,40,40,${a * 0.5})`; ctx.beginPath(); ctx.arc(p.x, p.y, p.r * (2 - a), 0, Math.PI * 2); ctx.fill(); }
+    else { ctx.globalAlpha = a; ctx.fillStyle = p.col; ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = 1; }
+  });
+
+  drawHUD();
+}
+
+function drawSparkle(x, y, r, a) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.globalAlpha = 0.5 + a * 0.5;
+  ctx.fillStyle = '#fffbe0';
+  ctx.beginPath();
+  ctx.moveTo(0, -r); ctx.quadraticCurveTo(0, 0, r, 0); ctx.quadraticCurveTo(0, 0, 0, r);
+  ctx.quadraticCurveTo(0, 0, -r, 0); ctx.quadraticCurveTo(0, 0, 0, -r);
+  ctx.fill();
+  ctx.restore();
+}
+
+// ---- Raštelis šalia anglies ----
+function spawnNote(s, now) {
+  if (notesFound >= NOTES.length) return;
+  const idx = notesFound++;
+  let best = null;
+  for (let tries = 0; tries < 30; tries++) {
+    const a = rnd(0, Math.PI * 2);
+    const x = Math.max(TABLE.x0 + 30, Math.min(TABLE.x1 - 30, s.x + Math.cos(a) * 70));
+    const y = Math.max(TABLE.y0 + 10, Math.min(TABLE.y1 + 10, s.y + Math.sin(a) * 60));
+    const clear = !notes.some(n => Math.hypot(n.x - x, n.y - y) < 60);
+    if (clear || tries === 29) { best = [x, y]; break; }
+  }
+  const n = { x: best[0], y: best[1], rot: rnd(-0.25, 0.25), idx, read: false, born: now };
+  notes.push(n);
+  setTimeout(() => openNote(n), 450);
+}
+
+function openNote(n) {
+  n.read = true;
+  const d = NOTES[n.idx];
+  if (n.idx === NOTES.length - 1) glintUnlocked = true;
+  paper.innerHTML = `<h2>Raštelis Nr. ${n.idx + 1}: ${d.title}</h2>
+    <div>${d.text}</div>
+    <div class="hint">${d.hint}</div>
+    <button onclick="closeModal()">Supratau</button>`;
+  modal.classList.add('show');
+}
+
+function showIntro() {
+  paper.innerHTML = `<h2>Grinčas sumaišė šukes!</h2>
+    <div>Saldainių dėžutėje buvo šešios senelio Jono stiklinio burbulo šukės. Grinčas pripylė į ją savo netikrų.</div>
+    <div class="hint">Spausk šukę, kad ją paimtum. Tikra nuskris į savo vietą burbule. Netikra pavirs anglimi, bet šalia rasi raštelį su užuomina apie tai, kas nutiko prieš 50 metų.</div>
+    <button onclick="closeModal()">Pradėti</button>`;
+  modal.classList.add('show');
+}
+
+function showWin() {
+  const stars = coalCount <= 1 ? '★★★' : coalCount <= 3 ? '★★☆' : '★☆☆';
+  paper.innerHTML = `<h2>Burbulas sudėtas! ${stars}</h2>
+    <div>${EPILOGUE}</div>
+    <div class="hint">Anglių paimta: ${coalCount}. Rasta raštelių: ${notesFound} iš ${NOTES.length}.</div>
+    <button onclick="closeModal(); init();">Žaisti iš naujo</button>`;
+  modal.classList.add('show');
+}
+
+function showAllNotes() {
+  const read = notes.filter(n => n.read).sort((a, b) => a.idx - b.idx);
+  if (!read.length) {
+    paper.innerHTML = `<h2>Raštelių dar nėra</h2><div>Jie atsiranda šalia anglies, kai paimi netikrą šukę.</div><button onclick="closeModal()">Gerai</button>`;
+  } else {
+    paper.innerHTML = `<h2>Kas nutiko prieš 50 metų</h2>` +
+      read.map(n => `<p><b>${n.idx + 1}. ${NOTES[n.idx].title}.</b> ${NOTES[n.idx].text}<br><i>${NOTES[n.idx].hint}</i></p>`).join('') +
+      `<button onclick="closeModal()">Uždaryti</button>`;
+  }
+  modal.classList.add('show');
+}
+
+function closeModal() { modal.classList.remove('show'); }
+window.closeModal = closeModal;
+
+// ---- Įvestis ----
+function canvasPos(e) {
+  const r = cv.getBoundingClientRect();
+  return [(e.clientX - r.left) * W / r.width, (e.clientY - r.top) * H / r.height];
+}
+
+function shardAt(px, py) {
+  const order = { coal: 0, burning: 1, table: 2, placed: 3, flying: 4, toSlot: 5 };
+  const list = shards.filter(s => s.state === 'table').sort((a, b) => order[a.state] - order[b.state]);
+  for (let i = list.length - 1; i >= 0; i--) {
+    const s = list[i];
+    let dx = px - s.x, dy = py - s.y;
+    const cs = Math.cos(-s.rot), sn = Math.sin(-s.rot);
+    let lx = (dx * cs - dy * sn) / s.scale + s.c[0];
+    let ly = (dx * sn + dy * cs) / s.scale + s.c[1];
+    if (pointInPoly(lx, ly, s.poly)) return s;
+  }
+  return null;
+}
+
+function noteAt(px, py) {
+  return notes.find(n => Math.abs(px - n.x) < 30 && Math.abs(py - n.y) < 26);
+}
+
+cv.addEventListener('pointermove', e => {
+  const [x, y] = canvasPos(e);
+  hovered = shardAt(x, y);
+  cv.style.cursor = hovered || noteAt(x, y) ? 'pointer' : 'default';
+});
+
+cv.addEventListener('pointerdown', e => {
+  if (modal.classList.contains('show') || won) return;
+  const [x, y] = canvasPos(e);
+  const n = noteAt(x, y);
+  if (n) { openNote(n); return; }
+  const s = shardAt(x, y);
+  if (!s) return;
+  if (s.real) {
+    const taken = shards.some(o => o !== s && o.real && o.piece === s.piece && (o.state === 'placed' || o.state === 'toSlot'));
+    if (taken) return;
+    s.state = 'toSlot'; s.anim = 0; s.animDur = 0.7;
+    s.fx = s.x; s.fy = s.y; s.frot = s.rot; s.fscale = s.scale;
+    s.tx = ORN.x + s.c[0]; s.ty = ORN.y + s.c[1];
+    // trumpiausias pasukimas iki 0
+    s.frot = ((s.frot + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
+    s.trot = 0; s.tscale = 1;
+  } else {
+    s.state = 'burning'; s.coalT = 0; coalCount++;
+    burst(s.x, s.y, '#ff7a2a', 14);
+  }
+});
+
+document.getElementById('restart').onclick = () => { closeModal(); init(); };
+document.getElementById('notesBtn').onclick = showAllNotes;
+
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  update(dt, now);
+  render(now);
+  requestAnimationFrame(loop);
+}
+init();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
